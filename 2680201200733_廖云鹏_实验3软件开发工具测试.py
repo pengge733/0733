@@ -665,3 +665,431 @@ def run_tests():
     result = runner.run(suite)
     return 0 if result.wasSuccessful() else 1
 
+# ====================================================================
+#  六、可视化交互界面
+# ====================================================================
+
+def launch_gui(driver=None):
+    """启动可视化界面。
+
+    driver 为可选回调，传入已创建好的窗口对象，便于自动化演示与截图；
+    正常使用时保持默认 None 即可。
+    """
+    import tkinter as tk
+    from tkinter import ttk, messagebox
+
+    FONT = ("微软雅黑", 10)
+    FONT_BOLD = ("微软雅黑", 10, "bold")
+    FONT_TITLE = ("微软雅黑", 14, "bold")
+
+    class App(tk.Tk):
+        """主窗口：五个标签页。"""
+
+        def __init__(self):
+            super().__init__()
+            self.kb = KnowledgeBase(KNOWLEDGE_ITEMS)
+            self.session = QASession(self.kb)
+
+            self.title("家庭防水工程智能问答系统  ——《软件开发技术基础》实验 3")
+            self.geometry("1180x760")
+            self.minsize(980, 640)
+            self.configure(bg="#f2f4f7")
+
+            self._build_header()
+            self._build_notebook()
+            self._build_status()
+            self._fill_knowledge_tab()
+            self._fill_keyword_tab()
+            self._fill_index_tab()
+
+        # ---------------- 顶部标题 ----------------
+        def _build_header(self):
+            head = tk.Frame(self, bg="#1f4e79", height=62)
+            head.pack(fill="x")
+            tk.Label(head, text="家庭防水工程智能问答系统", bg="#1f4e79", fg="white",
+                     font=FONT_TITLE).pack(side="left", padx=18)
+            st = self.kb.stats()
+            tk.Label(head,
+                     text="知识库 %d 题 ｜ 关键词 %d 个 ｜ 分类索引 %d 条"
+                          % (st["问题数"], st["关键词总数"], st["分类索引条目数"]),
+                     bg="#1f4e79", fg="#dbe7f3", font=FONT).pack(side="right", padx=18)
+
+        # ---------------- 标签页 ----------------
+        def _build_notebook(self):
+            style = ttk.Style(self)
+            try:
+                style.theme_use("clam")
+            except tk.TclError:
+                pass
+            style.configure("TNotebook.Tab", font=FONT, padding=(14, 6))
+
+            self.nb = ttk.Notebook(self)
+            self.nb.pack(fill="both", expand=True, padx=10, pady=(8, 4))
+
+            self.tab_qa = tk.Frame(self.nb, bg="white")
+            self.tab_kb = tk.Frame(self.nb, bg="white")
+            self.tab_kw = tk.Frame(self.nb, bg="white")
+            self.tab_idx = tk.Frame(self.nb, bg="white")
+            self.tab_mat = tk.Frame(self.nb, bg="white")
+            self.tab_rec = tk.Frame(self.nb, bg="white")
+
+            self.nb.add(self.tab_qa, text="  智能问答  ")
+            self.nb.add(self.tab_kb, text="  知识库  ")
+            self.nb.add(self.tab_kw, text="  关键词集合  ")
+            self.nb.add(self.tab_idx, text="  关键词分类  ")
+            self.nb.add(self.tab_mat, text="  材料速查表  ")
+            self.nb.add(self.tab_rec, text="  提问记录  ")
+
+            self._build_qa_tab()
+            self._build_kb_tab()
+            self._build_kw_tab()
+            self._build_idx_tab()
+            self._build_mat_tab()
+            self._build_rec_tab()
+
+        # ---------------- 1. 智能问答 ----------------
+        def _build_qa_tab(self):
+            f = self.tab_qa
+
+            tip = tk.Label(f, text="请输入您想了解的家庭防水问题，输入「退出」结束本次会话。",
+                           bg="white", fg="#555555", font=FONT, anchor="w")
+            tip.pack(fill="x", padx=14, pady=(12, 6))
+
+            body = tk.Frame(f, bg="white")
+            body.pack(fill="both", expand=True, padx=14)
+
+            # 左：对话区
+            left = tk.Frame(body, bg="white")
+            left.pack(side="left", fill="both", expand=True)
+            tk.Label(left, text="对话区", bg="white", font=FONT_BOLD,
+                     fg="#1f4e79", anchor="w").pack(fill="x")
+            self.chat = tk.Text(left, font=FONT, wrap="char", bg="#fbfcfd",
+                                relief="solid", bd=1, padx=10, pady=8)
+            self.chat.pack(fill="both", expand=True, pady=(4, 0))
+            self.chat.tag_configure("q", foreground="#1f4e79", font=FONT_BOLD)
+            self.chat.tag_configure("a", foreground="#222222")
+            self.chat.tag_configure("miss", foreground="#c0392b")
+            self.chat.tag_configure("sys", foreground="#888888")
+            self.chat.configure(state="disabled")
+
+            # 右：匹配过程
+            right = tk.Frame(body, bg="white", width=340)
+            right.pack(side="right", fill="y", padx=(12, 0))
+            right.pack_propagate(False)
+            tk.Label(right, text="匹配过程（关键词交集）", bg="white", font=FONT_BOLD,
+                     fg="#1f4e79", anchor="w").pack(fill="x")
+            self.detail = tk.Text(right, font=FONT, wrap="char", bg="#fbfcfd",
+                                  relief="solid", bd=1, padx=10, pady=8, width=40)
+            self.detail.pack(fill="both", expand=True, pady=(4, 0))
+            self.detail.configure(state="disabled")
+
+            # 底部输入
+            bar = tk.Frame(f, bg="white")
+            bar.pack(fill="x", padx=14, pady=12)
+            tk.Label(bar, text="您的问题：", bg="white", font=FONT).pack(side="left")
+            self.entry = ttk.Entry(bar, font=FONT)
+            self.entry.pack(side="left", fill="x", expand=True, padx=(6, 8))
+            self.entry.bind("<Return>", lambda _e: self._on_ask())
+            self.btn_ask = ttk.Button(bar, text="提问", command=self._on_ask)
+            self.btn_ask.pack(side="left")
+            ttk.Button(bar, text="清空对话", command=self._clear_chat).pack(side="left", padx=6)
+            ttk.Button(bar, text="结束会话", command=self._on_finish).pack(side="left")
+
+            # 常用问题快捷按钮
+            quick = tk.Frame(f, bg="white")
+            quick.pack(fill="x", padx=14, pady=(0, 12))
+            tk.Label(quick, text="示例问题：", bg="white", fg="#666666",
+                     font=FONT).pack(side="left")
+            for q in DEMO_QUESTIONS[:6]:
+                ttk.Button(quick, text=q, command=lambda s=q: self._fill_and_ask(s)
+                           ).pack(side="left", padx=3)
+
+            self._append_chat("sys", "系统：您好！我是家庭防水工程问答助手，"
+                                     "知识库共收录 %d 个常见问题。请在下方输入您的问题。\n"
+                                     % len(self.kb.qa_dict))
+
+        # ---------------- 2. 知识库 ----------------
+        def _build_kb_tab(self):
+            f = self.tab_kb
+            tk.Label(f, text="知识库以字典存储：问题为键，答案为值。点击某一行查看完整答案。",
+                     bg="white", fg="#555555", font=FONT, anchor="w"
+                     ).pack(fill="x", padx=14, pady=(12, 6))
+
+            cols = ("id", "question", "keywords")
+            self.kb_tree = ttk.Treeview(f, columns=cols, show="headings", height=14)
+            self.kb_tree.heading("id", text="编号")
+            self.kb_tree.heading("question", text="问题")
+            self.kb_tree.heading("keywords", text="核心关键词")
+            self.kb_tree.column("id", width=60, anchor="center")
+            self.kb_tree.column("question", width=380, anchor="w")
+            self.kb_tree.column("keywords", width=520, anchor="w")
+            self.kb_tree.pack(fill="both", expand=True, padx=14)
+            self.kb_tree.bind("<<TreeviewSelect>>", self._on_kb_select)
+
+            tk.Label(f, text="答案：", bg="white", font=FONT_BOLD, fg="#1f4e79",
+                     anchor="w").pack(fill="x", padx=14, pady=(10, 2))
+            self.kb_answer = tk.Text(f, font=FONT, wrap="char", height=5,
+                                     bg="#fbfcfd", relief="solid", bd=1, padx=10, pady=6)
+            self.kb_answer.pack(fill="x", padx=14, pady=(0, 12))
+            self.kb_answer.configure(state="disabled")
+
+        def _fill_knowledge_tab(self):
+            for qid, question, _answer, keywords in self.kb.items:
+                self.kb_tree.insert("", "end", iid=str(qid), values=(
+                    qid, question, "、".join(keywords)))
+
+        def _on_kb_select(self, _event=None):
+            sel = self.kb_tree.selection()
+            if not sel:
+                return
+            qid = int(sel[0])
+            question = self.kb.id_to_question[qid]
+            self.kb_answer.configure(state="normal")
+            self.kb_answer.delete("1.0", "end")
+            self.kb_answer.insert("1.0", self.kb.qa_dict[question])
+            self.kb_answer.configure(state="disabled")
+
+        # ---------------- 3. 关键词集合 ----------------
+        def _build_kw_tab(self):
+            f = self.tab_kw
+            tk.Label(f, text="全部问题的核心关键词汇总进一个集合（set），重复的关键词自动去重。",
+                     bg="white", fg="#555555", font=FONT, anchor="w"
+                     ).pack(fill="x", padx=14, pady=(12, 6))
+            self.kw_text = tk.Text(f, font=FONT, wrap="char", bg="#fbfcfd",
+                                   relief="solid", bd=1, padx=12, pady=10)
+            self.kw_text.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+            self.kw_text.configure(state="disabled")
+
+        def _fill_keyword_tab(self):
+            st = self.kb.stats()
+            self.kw_text.configure(state="normal")
+            self.kw_text.delete("1.0", "end")
+            self.kw_text.insert("end", "关键词总数：%d 个（去重后）    " % st["关键词总数"])
+            self.kw_text.insert("end", "平均每题关键词数：%s 个\n" % st["平均每题关键词数"])
+            self.kw_text.insert("end", "-" * 62 + "\n")
+            # 每行排 4 个关键词，编号连续；中文按 2 个字符宽度补齐，保证列对齐
+            def _width(s):
+                return sum(2 if ord(c) > 127 else 1 for c in s)
+
+            kws = sorted(self.kb.all_keywords)
+            per_row = 4
+            col_w = 20
+            for i in range(0, len(kws), per_row):
+                cells = []
+                for j, kw in enumerate(kws[i:i + per_row], i + 1):
+                    label = "%d.%s" % (j, kw)
+                    cells.append(label + " " * max(1, col_w - _width(label)))
+                self.kw_text.insert("end", "".join(cells).rstrip() + "\n")
+            self.kw_text.configure(state="disabled")
+
+        # ---------------- 4. 关键词分类 ----------------
+        def _build_idx_tab(self):
+            f = self.tab_idx
+            tk.Label(f, text="按关键词建立倒排索引：关键词 -> 含该关键词的问题编号，"
+                             "用于缩小候选范围、优化查询效率。",
+                     bg="white", fg="#555555", font=FONT, anchor="w"
+                     ).pack(fill="x", padx=14, pady=(12, 6))
+
+            body = tk.Frame(f, bg="white")
+            body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+            left = tk.Frame(body, bg="white")
+            left.pack(side="left", fill="y")
+            self.idx_tree = ttk.Treeview(left, columns=("kw", "n"), show="headings", height=18)
+            self.idx_tree.heading("kw", text="关键词")
+            self.idx_tree.heading("n", text="问题数")
+            self.idx_tree.column("kw", width=180, anchor="w")
+            self.idx_tree.column("n", width=70, anchor="center")
+            self.idx_tree.pack(fill="y", expand=True)
+            self.idx_tree.bind("<<TreeviewSelect>>", self._on_idx_select)
+
+            right = tk.Frame(body, bg="white")
+            right.pack(side="left", fill="both", expand=True, padx=(12, 0))
+            tk.Label(right, text="该关键词下的问题：", bg="white", font=FONT_BOLD,
+                     fg="#1f4e79", anchor="w").pack(fill="x")
+            self.idx_text = tk.Text(right, font=FONT, wrap="char", bg="#fbfcfd",
+                                    relief="solid", bd=1, padx=10, pady=8)
+            self.idx_text.pack(fill="both", expand=True, pady=(4, 0))
+            self.idx_text.configure(state="disabled")
+
+        def _fill_index_tab(self):
+            for kw in sorted(self.kb.keyword_index):
+                ids = self.kb.keyword_index[kw]
+                self.idx_tree.insert("", "end", iid=kw, values=(kw, len(ids)))
+
+        def _on_idx_select(self, _event=None):
+            sel = self.idx_tree.selection()
+            if not sel:
+                return
+            kw = sel[0]
+            ids = self.kb.keyword_index.get(kw, [])
+            self.idx_text.configure(state="normal")
+            self.idx_text.delete("1.0", "end")
+            self.idx_text.insert("end", "关键词「%s」共关联 %d 个问题：\n\n" % (kw, len(ids)))
+            for qid in ids:
+                self.idx_text.insert("end", "  %2d. %s\n" % (qid, self.kb.id_to_question[qid]))
+            self.idx_text.configure(state="disabled")
+
+        # ---------------- 5. 材料速查表 ----------------
+        def _build_mat_tab(self):
+            f = self.tab_mat
+            tk.Label(f, text="附：常用防水材料速查表（通用施工常识，"
+                             "具体以产品说明书及现行标准为准）。",
+                     bg="white", fg="#555555", font=FONT, anchor="w"
+                     ).pack(fill="x", padx=14, pady=(12, 6))
+            cols = ("part", "material", "method")
+            tree = ttk.Treeview(f, columns=cols, show="headings", height=10)
+            tree.heading("part", text="部位")
+            tree.heading("material", text="推荐材料")
+            tree.heading("method", text="关键做法")
+            tree.column("part", width=170, anchor="w")
+            tree.column("material", width=320, anchor="w")
+            tree.column("method", width=520, anchor="w")
+            tree.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+            for row in MATERIAL_TABLE:
+                tree.insert("", "end", values=row)
+
+        # ---------------- 6. 提问记录 ----------------
+        def _build_rec_tab(self):
+            f = self.tab_rec
+            tk.Label(f, text="本次会话的全部提问按顺序存入列表。",
+                     bg="white", fg="#555555", font=FONT, anchor="w"
+                     ).pack(fill="x", padx=14, pady=(12, 6))
+            cols = ("index", "time", "question", "result")
+            self.rec_tree = ttk.Treeview(f, columns=cols, show="headings", height=14)
+            self.rec_tree.heading("index", text="序号")
+            self.rec_tree.heading("time", text="时间")
+            self.rec_tree.heading("question", text="提问内容")
+            self.rec_tree.heading("result", text="匹配结果")
+            self.rec_tree.column("index", width=60, anchor="center")
+            self.rec_tree.column("time", width=90, anchor="center")
+            self.rec_tree.column("question", width=520, anchor="w")
+            self.rec_tree.column("result", width=330, anchor="w")
+            self.rec_tree.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+        # ---------------- 状态栏 ----------------
+        def _build_status(self):
+            self.status = tk.Label(self, text="就绪", bg="#e8ebf0", fg="#333333",
+                                   font=FONT, anchor="w", padx=14, pady=4)
+            self.status.pack(fill="x", side="bottom")
+
+        # ---------------- 公共方法 ----------------
+        def _append_chat(self, tag, text):
+            self.chat.configure(state="normal")
+            self.chat.insert("end", text, tag)
+            self.chat.see("end")
+            self.chat.configure(state="disabled")
+
+        def _set_detail(self, text):
+            self.detail.configure(state="normal")
+            self.detail.delete("1.0", "end")
+            self.detail.insert("1.0", text)
+            self.detail.configure(state="disabled")
+
+        def _fill_and_ask(self, q):
+            self.entry.delete(0, "end")
+            self.entry.insert(0, q)
+            self._on_ask()
+
+        def _clear_chat(self):
+            self.chat.configure(state="normal")
+            self.chat.delete("1.0", "end")
+            self.chat.configure(state="disabled")
+            self._set_detail("")
+            self.status.configure(text="对话已清空")
+
+        def _on_ask(self):
+            if self.session.finished:
+                messagebox.showinfo("提示", "本次会话已结束，请点击「重新开始」。")
+                return
+            text = self.entry.get().strip()
+            out = self.session.ask(text)
+
+            if out["type"] == "empty":
+                self.status.configure(text="请输入问题内容")
+                return
+
+            if out["type"] == "exit":
+                self._append_chat("sys", "\n系统：您输入了「退出」，本次会话结束，"
+                                         "共提问 %d 次。\n" % out["count"])
+                self.entry.delete(0, "end")
+                self.entry.configure(state="disabled")
+                self.btn_ask.configure(state="disabled")
+                self.status.configure(text="会话已结束，共提问 %d 次" % out["count"])
+                return
+
+            rec = out["record"]
+            result = out["result"]
+
+            self._append_chat("q", "\n问：%s\n" % rec["question"])
+            if rec["matched"]:
+                self._append_chat("a", "答：%s\n" % rec["answer"])
+            else:
+                self._append_chat("miss", "答：%s\n" % rec["answer"])
+            self._append_chat("sys", "    —— 匹配问题 %s，交集 %d 个\n"
+                                     % (rec["matched_id"] or "无", rec["score"]))
+
+            # 匹配过程
+            lines = []
+            lines.append("用户问题：\n  %s\n" % rec["question"])
+            lines.append("提取到的关键词集合（%d 个）：\n  %s\n"
+                         % (len(rec["user_keywords"]),
+                            "、".join(rec["user_keywords"]) or "（无）"))
+            lines.append("候选问题（由倒排索引得到）：\n")
+            if result["candidates"]:
+                for i, c in enumerate(result["candidates"][:5], 1):
+                    lines.append("  %d. [%d] %s\n      交集 %d 个：%s\n"
+                                 % (i, c["id"], c["question"], c["score"],
+                                    "、".join(c["hits"])))
+            else:
+                lines.append("  （无候选问题）\n")
+            lines.append("\n匹配结论：\n")
+            if rec["matched"]:
+                lines.append("  交集元素最多的是第 %d 题，匹配度最高。\n" % rec["matched_id"])
+            else:
+                lines.append("  没有任何问题与用户关键词产生交集，判定为未匹配。\n")
+            self._set_detail("".join(lines))
+
+            self.rec_tree.insert("", "end", values=(
+                rec["index"], rec["time"], rec["question"],
+                ("匹配第 %d 题，交集 %d 个" % (rec["matched_id"], rec["score"]))
+                if rec["matched"] else "未匹配"))
+
+            self.entry.delete(0, "end")
+            self.status.configure(text="已提问 %d 次" % len(self.session.records))
+
+        def _on_finish(self):
+            if self.session.finished:
+                return
+            self._on_ask_exit()
+
+        def _on_ask_exit(self):
+            self.session.ask("退出")
+            self._append_chat("sys", "\n系统：本次会话结束，共提问 %d 次。\n"
+                                     % len(self.session.records))
+            self.entry.configure(state="disabled")
+            self.btn_ask.configure(state="disabled")
+            self.status.configure(text="会话已结束，共提问 %d 次" % len(self.session.records))
+
+    app = App()
+    if driver is not None:
+        app.after(300, lambda: driver(app))
+    app.mainloop()
+
+
+# ====================================================================
+#  七、程序入口
+# ====================================================================
+
+def main():
+    """程序入口：带 --console 走命令行演示，--test 运行单元测试，否则启动界面。"""
+    if "--console" in sys.argv:
+        console_demo()
+    elif "--test" in sys.argv:
+        sys.exit(run_tests())
+    else:
+        launch_gui()
+
+
+if __name__ == "__main__":
+    main()
