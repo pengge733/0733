@@ -295,3 +295,127 @@ NO_ANSWER = "抱歉，未找到相关答案，请尝试其他问题"
 # 归一化时要去掉的标点与空白
 _PUNCT = set(" \t\r\n，。？！、；：""''（）()《》【】[],.?!;:'\"-—…·/\\")
 
+# ====================================================================
+#  二、知识库类：字典 + 关键词集合 + 倒排索引 + 匹配算法
+# ====================================================================
+
+class KnowledgeBase:
+    """家庭防水工程知识库。
+
+    内部维护三样东西：
+        qa_dict        字典：问题 -> 答案
+        q_keywords     字典：问题 -> 该问题的核心关键词集合
+        keyword_index  字典：关键词 -> 含该关键词的问题编号列表（按关键词分类）
+    另有一个 all_keywords 集合，汇总全部核心关键词，天然去重。
+    """
+
+    def __init__(self, items):
+        self.items = list(items)
+        self.qa_dict = {}          # 问题 -> 答案
+        self.q_keywords = {}       # 问题 -> 关键词集合
+        self.id_to_question = {}   # 编号 -> 问题
+        self.all_keywords = set()  # 全部核心关键词（集合，自动去重）
+        self.keyword_index = {}    # 关键词 -> [问题编号, ...]
+
+        for qid, question, answer, keywords in self.items:
+            self.qa_dict[question] = answer
+            kw_set = set(keywords)
+            self.q_keywords[question] = kw_set
+            self.id_to_question[qid] = question
+            self.all_keywords |= kw_set
+            for kw in kw_set:
+                self.keyword_index.setdefault(kw, []).append(qid)
+
+        for kw in self.keyword_index:
+            self.keyword_index[kw].sort()
+
+        # 关键词按长度从长到短排序，便于展示与匹配
+        self.sorted_keywords = sorted(self.all_keywords, key=lambda s: (-len(s), s))
+
+    # ---------- 文本归一化 ----------
+    @staticmethod
+    def normalize(text):
+        """转小写并去掉标点与空白，只保留中英文和数字。"""
+        return "".join(ch for ch in text.lower() if ch not in _PUNCT)
+
+    # ---------- 提取用户问题中的关键词 ----------
+    def extract_keywords(self, text):
+        """把用户问题转成关键词集合。
+
+        做法：归一化后做子串判断——知识库里的每个关键词只要出现在用户问题中，
+        就认为命中；同义词表里的口语说法则先映射成规范关键词再加入。
+        """
+        norm = self.normalize(text)
+        found = set()
+        for kw in self.sorted_keywords:
+            if kw.lower() in norm:
+                found.add(kw)
+        for alias, canonical in SYNONYMS.items():
+            if alias in norm and canonical in self.all_keywords:
+                found.add(canonical)
+        return found
+
+    # ---------- 核心：关键词交集匹配 ----------
+    def match(self, text):
+        """返回匹配结果字典。
+
+        步骤：
+          1. 提取用户问题的关键词集合 user_kw；
+          2. 用倒排索引取出候选问题（只可能是与 user_kw 有公共关键词的问题）；
+          3. 对每个候选问题求交集 user_kw ∩ q_keywords；
+          4. 交集元素最多的问题即匹配度最高的问题；
+             若交集个数相同，按「交集占该问题关键词数的比例」再比，仍相同取编号小者；
+          5. 没有任何交集则判定为未匹配。
+        """
+        user_kw = self.extract_keywords(text)
+
+        candidate_ids = set()
+        for kw in user_kw:
+            candidate_ids.update(self.keyword_index.get(kw, []))
+
+        scored = []
+        for qid in sorted(candidate_ids):
+            question = self.id_to_question[qid]
+            inter = user_kw & self.q_keywords[question]
+            score = len(inter)
+            if score == 0:
+                continue
+            ratio = score / len(self.q_keywords[question])
+            scored.append({
+                "id": qid,
+                "question": question,
+                "score": score,
+                "ratio": ratio,
+                "hits": sorted(inter, key=lambda s: (-len(s), s)),
+            })
+
+        if not scored:
+            return {
+                "matched": False,
+                "user_keywords": sorted(user_kw, key=lambda s: (-len(s), s)),
+                "candidates": [],
+                "best": None,
+                "answer": NO_ANSWER,
+            }
+
+        scored.sort(key=lambda d: (-d["score"], -d["ratio"], d["id"]))
+        best = scored[0]
+        return {
+            "matched": True,
+            "user_keywords": sorted(user_kw, key=lambda s: (-len(s), s)),
+            "candidates": scored,
+            "best": best,
+            "answer": self.qa_dict[best["question"]],
+        }
+
+    # ---------- 统计信息 ----------
+    def stats(self):
+        return {
+            "问题数": len(self.qa_dict),
+            "关键词总数": len(self.all_keywords),
+            "分类索引条目数": len(self.keyword_index),
+            "平均每题关键词数": round(
+                sum(len(v) for v in self.q_keywords.values()) / len(self.q_keywords), 2
+            ),
+        }
+
