@@ -531,3 +531,137 @@ def console_demo():
     print("命令行演示结束")
     print("=" * 68)
 
+# ====================================================================
+#  五、单元测试（--test）
+# ====================================================================
+
+class TestKnowledgeBase(unittest.TestCase):
+    """针对知识库与匹配算法的单元测试。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kb = KnowledgeBase(KNOWLEDGE_ITEMS)
+
+    def test_question_count(self):
+        """题目要求 15～20 个以上问题，本知识库共 30 个。"""
+        self.assertGreaterEqual(len(self.kb.qa_dict), 15)
+        self.assertEqual(len(self.kb.qa_dict), 30)
+
+    def test_dict_structure(self):
+        """知识库是以问题为键、答案为值的字典。"""
+        self.assertIsInstance(self.kb.qa_dict, dict)
+        for q, a in self.kb.qa_dict.items():
+            self.assertTrue(isinstance(q, str) and q)
+            self.assertTrue(isinstance(a, str) and a)
+
+    def test_keywords_is_set_and_dedup(self):
+        """核心关键词存进集合，重复的只保留一个。"""
+        self.assertIsInstance(self.kb.all_keywords, set)
+        # 各题关键词出现总次数（含重复）应不少于去重后的集合大小
+        total = sum(len(item[3]) for item in KNOWLEDGE_ITEMS)
+        self.assertLessEqual(len(self.kb.all_keywords), total)
+        self.assertEqual(len(self.kb.all_keywords), len(set(self.kb.all_keywords)))
+        # 确实存在被多个问题共用的关键词，说明去重是有效的
+        self.assertLess(len(self.kb.all_keywords), total)
+
+    def test_index_covers_all_questions(self):
+        """每个问题都能在倒排索引里被找到。"""
+        for qid in self.kb.id_to_question:
+            hit = any(qid in ids for ids in self.kb.keyword_index.values())
+            self.assertTrue(hit, "问题 %d 未进入任何分类索引" % qid)
+
+    def test_extract_keywords(self):
+        kw = self.kb.extract_keywords("卫生间地面用什么防水材料？")
+        self.assertIn("卫生间", kw)
+        self.assertIn("地面", kw)
+        self.assertIn("防水材料", kw)
+
+    def test_synonym(self):
+        """口语说法「厕所」应被映射成规范关键词「卫生间」。"""
+        kw = self.kb.extract_keywords("厕所墙面要做多高")
+        self.assertIn("卫生间", kw)
+
+    def test_match_exact(self):
+        r = self.kb.match("卫生间地面用什么防水材料？")
+        self.assertTrue(r["matched"])
+        self.assertEqual(r["best"]["id"], 1)
+
+    def test_match_height(self):
+        r = self.kb.match("卫生间墙面防水做多高")
+        self.assertTrue(r["matched"])
+        self.assertEqual(r["best"]["id"], 12)
+
+    def test_match_times(self):
+        r = self.kb.match("聚氨酯要涂刷几遍")
+        self.assertTrue(r["matched"])
+        self.assertEqual(r["best"]["id"], 9)
+
+    def test_match_compare(self):
+        r = self.kb.match("JS浆料和聚氨酯有什么区别")
+        self.assertTrue(r["matched"])
+        self.assertEqual(r["best"]["id"], 17)
+
+    def test_match_low_temperature(self):
+        r = self.kb.match("冬天能做防水吗")
+        self.assertTrue(r["matched"])
+        self.assertEqual(r["best"]["id"], 26)
+
+    def test_no_match(self):
+        r = self.kb.match("今天天气怎么样")
+        self.assertFalse(r["matched"])
+        self.assertEqual(r["answer"], NO_ANSWER)
+
+    def test_best_has_max_intersection(self):
+        """匹配度最高的问题，其交集元素个数必须不少于任何候选问题。"""
+        r = self.kb.match("卫生间地面用什么防水材料")
+        best_score = r["best"]["score"]
+        for c in r["candidates"]:
+            self.assertLessEqual(c["score"], best_score)
+
+    def test_normalize(self):
+        self.assertEqual(KnowledgeBase.normalize("卫生间，地面？"), "卫生间地面")
+
+
+class TestQASession(unittest.TestCase):
+    """针对会话与提问记录的单元测试。"""
+
+    def setUp(self):
+        self.session = QASession(KnowledgeBase(KNOWLEDGE_ITEMS))
+
+    def test_records_is_list(self):
+        self.assertIsInstance(self.session.records, list)
+        self.assertEqual(len(self.session.records), 0)
+
+    def test_records_grow(self):
+        self.session.ask("卫生间地面用什么防水材料？")
+        self.session.ask("闭水试验要做多久？")
+        self.assertEqual(len(self.session.records), 2)
+        self.assertEqual(self.session.records[0]["index"], 1)
+        self.assertEqual(self.session.records[1]["index"], 2)
+
+    def test_empty_input(self):
+        out = self.session.ask("   ")
+        self.assertEqual(out["type"], "empty")
+        self.assertEqual(len(self.session.records), 0)
+
+    def test_exit_word(self):
+        self.session.ask("卫生间地面用什么防水材料？")
+        out = self.session.ask("退出")
+        self.assertEqual(out["type"], "exit")
+        self.assertTrue(self.session.finished)
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(len(self.session.records), 1)
+
+
+def run_tests():
+    print("=" * 68)
+    print("运行单元测试")
+    print("=" * 68)
+    loader = unittest.TestLoader()
+    suite = unittest.TestSuite()
+    suite.addTests(loader.loadTestsFromTestCase(TestKnowledgeBase))
+    suite.addTests(loader.loadTestsFromTestCase(TestQASession))
+    runner = unittest.TextTestRunner(verbosity=2)
+    result = runner.run(suite)
+    return 0 if result.wasSuccessful() else 1
+
