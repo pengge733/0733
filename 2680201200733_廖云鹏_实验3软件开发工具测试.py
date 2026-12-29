@@ -419,3 +419,115 @@ class KnowledgeBase:
             ),
         }
 
+# ====================================================================
+#  三、会话类：保存提问记录列表
+# ====================================================================
+
+class QASession:
+    """一次问答会话。所有提问按顺序存入 records 列表。"""
+
+    def __init__(self, kb):
+        self.kb = kb
+        self.records = []   # 提问记录列表
+        self.finished = False
+
+    def ask(self, text):
+        """处理一次提问，返回结果字典。"""
+        text = (text or "").strip()
+        if not text:
+            return {"type": "empty"}
+        if text.lower() in EXIT_WORDS:
+            self.finished = True
+            return {"type": "exit", "count": len(self.records)}
+
+        result = self.kb.match(text)
+        record = {
+            "index": len(self.records) + 1,
+            "time": time.strftime("%H:%M:%S"),
+            "question": text,
+            "user_keywords": result["user_keywords"],
+            "matched": result["matched"],
+            "matched_id": result["best"]["id"] if result["matched"] else None,
+            "matched_question": result["best"]["question"] if result["matched"] else None,
+            "score": result["best"]["score"] if result["matched"] else 0,
+            "hits": result["best"]["hits"] if result["matched"] else [],
+            "answer": result["answer"],
+        }
+        self.records.append(record)
+        return {"type": "answer", "record": record, "result": result}
+
+
+# ====================================================================
+#  四、命令行演示（--console）
+# ====================================================================
+
+DEMO_QUESTIONS = [
+    "卫生间地面用什么防水材料？",
+    "卫生间墙面防水做多高？",
+    "聚氨酯要涂刷几遍？",
+    "闭水试验要做多久？",
+    "JS浆料和聚氨酯有什么区别？",
+    "冬天能做防水吗？",
+    "今天天气怎么样？",
+]
+
+
+def console_demo():
+    kb = KnowledgeBase(KNOWLEDGE_ITEMS)
+
+    print("=" * 68)
+    print("家庭防水工程智能问答系统  命令行演示")
+    print("=" * 68)
+
+    print("\n【一】知识库（字典：问题 -> 答案）")
+    print("-" * 68)
+    print("知识库统计：", kb.stats())
+    for qid, question, _answer, _kw in kb.items[:5]:
+        print("  %2d. %s" % (qid, question))
+    print("  ... 共 %d 个问题" % len(kb.qa_dict))
+
+    print("\n【二】核心关键词集合（去重后共 %d 个）" % len(kb.all_keywords))
+    print("-" * 68)
+    line = ""
+    for kw in sorted(kb.all_keywords):
+        if len(line) + len(kw) + 2 > 62:
+            print("  " + line.rstrip("、"))
+            line = ""
+        line += kw + "、"
+    if line:
+        print("  " + line.rstrip("、"))
+
+    print("\n【三】按关键词分类（倒排索引：关键词 -> 问题编号）")
+    print("-" * 68)
+    for kw in ["卫生间", "防水材料", "聚氨酯", "JS", "多久", "几遍", "多高"]:
+        ids = kb.keyword_index.get(kw, [])
+        print("  %-6s -> 问题编号 %s（共 %d 题）" % (kw, ids, len(ids)))
+
+    print("\n【四】问答匹配演示")
+    print("-" * 68)
+    session = QASession(kb)
+    for q in DEMO_QUESTIONS:
+        out = session.ask(q)
+        rec = out["record"]
+        print("\n  提问 %d：%s" % (rec["index"], rec["question"]))
+        print("    提取关键词：%s" % ("、".join(rec["user_keywords"]) or "（无）"))
+        if rec["matched"]:
+            print("    匹配问题：%s" % rec["matched_question"])
+            print("    交集元素（%d 个）：%s" % (rec["score"], "、".join(rec["hits"])))
+            print("    答案：%s" % rec["answer"])
+        else:
+            print("    匹配结果：未匹配到相关问题")
+            print("    答案：%s" % rec["answer"])
+
+    print("\n【五】提问记录列表（共 %d 条）" % len(session.records))
+    print("-" * 68)
+    for rec in session.records:
+        print("  %2d. [%s] %s" % (rec["index"], rec["time"], rec["question"]))
+
+    out = session.ask("退出")
+    print("\n  输入「退出」-> 会话结束，本次共提问 %d 次" % out["count"])
+
+    print("\n" + "=" * 68)
+    print("命令行演示结束")
+    print("=" * 68)
+
