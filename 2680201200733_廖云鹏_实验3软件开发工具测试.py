@@ -289,6 +289,8 @@ SYNONYMS = {
     "多长时间": "多久",
     "多少遍": "几遍",
     "几道": "几遍",
+    "多少年": "年限",
+    "几年": "年限",
     "多高": "多高",
     "价位": "选购",
     "买": "选购",
@@ -588,6 +590,16 @@ class TestKnowledgeBase(unittest.TestCase):
         """口语说法「厕所」应被映射成规范关键词「卫生间」。"""
         kw = self.kb.extract_keywords("厕所墙面要做多高")
         self.assertIn("卫生间", kw)
+
+    def test_synonym_years(self):
+        """口语说法「多少年」「几年」应被映射成规范关键词「年限」，
+        并能正确命中第 25 题「卫生间防水层能用多久？」。"""
+        kw = self.kb.extract_keywords("防水层能用多少年")
+        self.assertIn("年限", kw)
+        self.assertIn("几年", SYNONYMS)
+        r = self.kb.match("防水层能用多少年")
+        self.assertTrue(r["matched"])
+        self.assertEqual(r["best"]["id"], 25)
 
     def test_match_exact(self):
         r = self.kb.match("卫生间地面用什么防水材料？")
