@@ -254,12 +254,16 @@ KNOWLEDGE_ITEMS = [
 
 # 附：常用材料速查表（部位 / 推荐材料 / 关键做法），仅用于界面展示
 MATERIAL_TABLE = [
-    ("卫生间地面/墙面", "JS 防水浆料（或聚氨酯）", "2～3 遍交叉涂刷，淋浴区墙面≥2.0m，管根附加层，闭水≥24h"),
+    ("卫生间地面", "聚氨酯防水涂料（无溶剂）、聚合物水泥基防水涂料、聚合物砂浆",
+     "2～3 遍交叉涂刷，管根附加层，闭水≥24h"),
+    ("卫生间墙面", "聚合物浆料、聚合物水泥基防水涂料、聚合物砂浆",
+     "淋浴区≥2.0m，非淋浴区≥300mm"),
     ("厨房地面", "JS 防水浆料", "墙根上翻≥300mm"),
     ("阳台", "聚氨酯 / 聚合物水泥基涂料", "做排水坡度，雨封阳台重点做"),
-    ("地下室", "外防外贴；室内迎水面用柔性水泥基/环氧涂料", "先保证基层干燥"),
-    ("屋面/露台", "聚氨酯 / 改性沥青卷材", "上人屋面加保护层"),
-    ("外墙", "浸渍防水剂 / 丙烯酸乳液涂料", "先补缝再整体涂刷"),
+    ("地下室", "卷材与涂料结合的方案", "先保证基层干燥"),
+    ("屋面/露台", "面积小用涂料；面积大用卷材与涂料结合",
+     "按面积选型，上人屋面加保护层"),
+    ("外墙", "聚合物浆料、聚合物水泥基防水涂料、聚合物砂浆", "先补缝再整体涂刷"),
     ("窗框窗台", "密封胶 + 外墙防水涂料", "窗台做外坡"),
 ]
 
@@ -942,9 +946,9 @@ def launch_gui(driver=None):
             tree.heading("part", text="部位")
             tree.heading("material", text="推荐材料")
             tree.heading("method", text="关键做法")
-            tree.column("part", width=170, anchor="w")
-            tree.column("material", width=320, anchor="w")
-            tree.column("method", width=520, anchor="w")
+            tree.column("part", width=140, anchor="w")
+            tree.column("material", width=440, anchor="w")
+            tree.column("method", width=420, anchor="w")
             tree.pack(fill="both", expand=True, padx=14, pady=(0, 12))
             for row in MATERIAL_TABLE:
                 tree.insert("", "end", values=row)
